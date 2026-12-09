@@ -1,5 +1,7 @@
 import sys
 import pyray as rl
+import numpy as np
+from dsp import SpectrumAnalyzer
 from engine import AudioEngine,scan_tracks
 from ui import PlayerUI
 
@@ -16,7 +18,7 @@ def main():
     if engine.playlist:
         engine.play_index(0)
     ui = PlayerUI(WIDTH,HEIGHT)
-
+    dsp = SpectrumAnalyzer(fft_size=engine.fft_size,num_bars=40)
     while not rl.window_should_close():
         #1. dragndrop files or folders
         if rl.is_file_dropped():
@@ -26,7 +28,8 @@ def main():
             engine.add_track(scan_tracks(paths))
         #2.Render UI and collect user events(including file selction)
         snap = engine.get_snapshot()
-        events = ui.draw(snap,engine.playlist)
+        bars = dsp.process(engine.get_audio_samples()) if snap.state == "PLAYING" else dsp.process(np.zeros(engine.fft_size,dtype= np.float32))
+        events = ui.draw(snap,engine.playlist,bars)
 
         #3. Handle folder selection
         if events.selected_folder is not None:
@@ -49,7 +52,7 @@ def main():
 
         #5. Keyboard Shortcuts
         ctrl_down = rl.is_key_down(rl.KEY_LEFT_CONTROL) or rl.is_key_down(rl.KEY_RIGHT_CONTROL)
-        if ctrl_down and rl.is_key_pressed(rl.KEY_0):
+        if ctrl_down and rl.is_key_pressed(rl.KEY_O):
             ui.folder_modal,open()
         elif not ui.folder_modal.active:
             if rl.is_key_pressed(rl.KEY_SPACE):
@@ -68,6 +71,7 @@ def main():
             ui.folder_modal.active = False
     engine.shutdown()
     rl.close_audio_device()
+    rl.unload_font(ui.font)
     rl.close_window()
 
 if __name__=="__main__":

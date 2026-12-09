@@ -1,5 +1,6 @@
 import time
 import threading
+import numpy as np
 from pathlib import Path
 import pyray as rl
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ def scan_tracks(paths)->list[Path]:
     return tracks
 
 class AudioEngine:
-    def __init__(self, tracks:list[Path]|None=None):
+    def __init__(self, tracks:list[Path]|None=None,fft_size:int=1024):
         self.playlist: list[Path] = list(tracks) if tracks else []
         self.current_idx:int = -1
         self.current_title:str = "No Track Loaded"
@@ -36,12 +37,31 @@ class AudioEngine:
         self.state:str = "STOPPED"
         self.repeat_mode:str = "OFF"
         self.volume:float = 0.85
+        
+        self.fft_size = fft_size
+        self._sample_buf = np.zeros(fft_size,dtype=np.float32)
+        self._processor_cb = rl.ffi.callback("void(void*,unsigned int)")(self._on_audio_mixed)
+        rl.attach_audio_mixed_processor(self._processor_cb)
 
         self._lock = threading.Lock()
         self._running = True
         self._thread = threading.Thread(target=self._stream_worker,daemon=True)
         self._thread.start()
-
+        
+    def _on_audio_mixed(self,buffer_data,frames:int):
+        if frames<=0:
+            return
+        raw = rl.ffi.buffer(buffer_data,frames*8)
+        stereo = np.frombuffer(raw,dtype=np.float32)
+        mono = 0.5*(stereo[0::2]+stereo[1::2])
+        n= len(mono)
+        if n>= self.fft_size:
+            self._sample_buf[:] = mono[-self.fft_size:]
+        else:
+            self._sample_buf[:-n] = self._sample_buf[n:]
+            self._sample_buf[-n:] = mono
+    def get_audio_samples(self) ->np.ndarray:
+        return self._sample_buf.copy()
     def _unload_locked(self):
             if self.music is not None:
                 rl.stop_music_stream(self.music)
@@ -143,5 +163,6 @@ class AudioEngine:
     def shutdown(self):
         self._running= False
         self._thread.join(timeout=0.5)
+        rl.detach_audio_mixed_processor(self._processor_cb)
         with self._lock:
             self._unload_locked()

@@ -1,5 +1,6 @@
 from pathlib import Path
 from dataclasses import dataclass
+import numpy as np
 import pyray as rl
 from engine import PlaybackSnapshot
 
@@ -11,6 +12,13 @@ BTN_ACTIVE = rl.Color(55, 85, 130, 255)
 TRACK_BG = rl.Color(35, 40, 54, 255)
 ROW_ACTIVE = rl.Color(36, 56, 84, 255)
 
+def load_ui_font(size:int=24)->rl.Font:
+    font_path = Path("C:/Windows/Fonts/verdana.ttf")
+    if font_path.exists():
+        font = rl.load_font_ex(str(font_path),size,None,0)
+        rl.set_texture_filter(font.texture,rl.TEXTURE_FILTER_BILINEAR)
+        return font
+    return rl.get_font_default()
 @dataclass(frozen=True)
 class UIEvent:
     toggle_pause: bool=False
@@ -28,6 +36,7 @@ def format_time(seconds:float)->str:
 
 class PlayerUI:
     def __init__(self, width:int = 920, height:int = 480):
+        self.font = load_ui_font(24)
         self.width = width
         self.height = height
         self.sidebar_w = 320
@@ -48,7 +57,9 @@ class PlayerUI:
         self.rep_rect = rl.Rectangle(cx+110,btn_y+8,82,32)
 
         self.add_folder_rect = rl.Rectangle(self.width - 98, 8, 86, 26)
-        self.folder_modal = FolderModal(width, height)
+        self.folder_modal = FolderModal(width, height,self.font)
+    def _text(self, text:str,x:float,y:float,size:int,color:rl.Color):
+        rl.draw_text_ex(self.font,text,rl.Vector2(x,y),size,1.0,color)
     def _draw_button(self, rect:rl.Rectangle, mouse:rl.Vector2, kind:str|None=None,active:bool=False)->bool:
         hovered = rl.check_collision_point_rec(mouse,rect)
         clicked  = hovered and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)
@@ -76,7 +87,23 @@ class PlayerUI:
             pass
         
         return clicked
-    def draw(self, snap:PlaybackSnapshot, playlist:list[Path])->UIEvent:
+    def _draw_visualizer(self,bars:np.ndarray|None):
+        x0,y0 = 35,18
+        total_w = self.deck_w-70
+        max_h=64
+        rl.draw_line(x0,y0+max_h,x0+total_w,y0+max_h,TRACK_BG)
+        if bars is None or len(bars)==0:
+            return 0;
+        count = len(bars)
+        gap=3
+        bar_w= max(2,(total_w - gap*(count-1))//count)
+        for i,val in enumerate(bars):
+            h = max(2,int(float(val)*max_h))
+            bx = x0+i*(bar_w+gap)
+            by=y0 +max_h-h
+            rl.draw_rectangle_rounded(rl.Rectangle(bx,by,bar_w,h),0.4,4,rl.SKYBLUE)
+    
+    def draw(self, snap:PlaybackSnapshot, playlist:list[Path],bars=None)->UIEvent:
         mouse = rl.get_mouse_position()
         #foldermodal edit begin
         modal_open = self.folder_modal.active
@@ -89,12 +116,12 @@ class PlayerUI:
             self.scroll_offset = int(max(0,min(max_scroll,self.scroll_offset-wheel)))
         rl.begin_drawing()
         rl.clear_background(BG_MAIN)
-
+        self._draw_visualizer(bars=bars)
         #1. Track header
         title = snap.title if playlist else "Drop a music folder or audio files here"
-        rl.draw_text(title[:38],35,95,22,rl.RAYWHITE)
+        self._text(title[:39],35,95,22,rl.RAYWHITE)
         state_color = rl.SKYBLUE if snap.state == "PLAYING" else rl.GRAY
-        rl.draw_text(snap.state,35,130,15,state_color)
+        self._text(snap.state,35,130,15,state_color)
         #2. Progress bar & seek interaction
         progress = max(0.0,min(1.0,snap.played/snap.total)) if snap.total>0 else 0.0
         rl.draw_rectangle_rounded(self.seek_rect,0.5,4,TRACK_BG)
@@ -103,8 +130,8 @@ class PlayerUI:
             rl.draw_rectangle_rounded(fill,0.5,4,rl.SKYBLUE)
         thumb_x = int(self.seek_rect.x + self.seek_rect.width*progress)
         rl.draw_circle(thumb_x, int(self.seek_rect.y+4),6,rl.RAYWHITE)
-        rl.draw_text(format_time(snap.played),35,225,14,rl.LIGHTGRAY)
-        rl.draw_text(format_time(snap.total),int(self.seek_rect.x+self.seek_rect.width -42),225,14,rl.LIGHTGRAY)
+        self._text(format_time(snap.played),35,225,14,rl.LIGHTGRAY)
+        self._text(format_time(snap.total),int(self.seek_rect.x+self.seek_rect.width -42),225,14,rl.LIGHTGRAY)
         seek_target = None
         if left_click and snap.total>0 and rl.check_collision_point_rec(mouse,self.seek_hitbox):
             ratio = max(0.0, min(1.0,(mouse.x-self.seek_rect.x)/self.seek_rect.width))
@@ -118,14 +145,14 @@ class PlayerUI:
 
         rep_active = snap.repeat_mode!="OFF"
         rep_clicked = self._draw_button(self.rep_rect,mouse,"REP",rep_active)
-        rl.draw_text(f"REP: {snap.repeat_mode}",int(self.rep_rect.x+10),int(self.rep_rect.y+9),13,rl.RAYWHITE if rep_active else rl.GRAY)
+        self._text(f"REP: {snap.repeat_mode}",int(self.rep_rect.x+10),int(self.rep_rect.y+9),13,rl.RAYWHITE if rep_active else rl.GRAY)
         #4. Playlist sidebar
         rl.draw_rectangle(self.deck_w,0,self.sidebar_w,self.height,BG_SIDEBAR)
-        rl.draw_text(f"PLAYLIST ({len(playlist)})",self.deck_w+15,14,16,rl.SKYBLUE)
+        self._text(f"PLAYLIST ({len(playlist)})",self.deck_w+15,14,16,rl.SKYBLUE)
         #folderModal edit begin
         if not modal_open and self._draw_button(self.add_folder_rect, mouse,"TEXT"):
             self.folder_modal.open()
-        rl.draw_text("+ Folder", int(self.add_folder_rect.x + 12), int(self.add_folder_rect.y + 6), 14, rl.SKYBLUE)
+        self._text("+ Folder", int(self.add_folder_rect.x + 12), int(self.add_folder_rect.y + 6), 14, rl.SKYBLUE)
         #foldermodal edit end
         rl.draw_line(self.deck_w,40,self.width,40,TRACK_BG)
 
@@ -140,7 +167,7 @@ class PlayerUI:
             if is_current:
                 rl.draw_rectangle_rounded(rl.Rectangle(self.deck_w+8,y,self.sidebar_w-16,30),0.2,6,ROW_ACTIVE)
             label = f"{idx+1}. {playlist[idx].stem}"[:32]
-            rl.draw_text(label,self.deck_w+16,y+7,15,rl.SKYBLUE if is_current else rl.LIGHTGRAY)
+            self._text(label,self.deck_w+16,y+7,15,rl.SKYBLUE if is_current else rl.LIGHTGRAY)
             if left_click and mouse.x>self.deck_w and y<=mouse.y<y+self.row_height:
                 selected_idx =idx
         
@@ -163,7 +190,8 @@ class PlayerUI:
 #UI for opening folders
 class FolderModal:
     """100% Raylib directory browser overlay—zero external GUI libraries."""
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int,font:rl.Font):
+        self.font = font
         self.active = False
         self.current_dir = Path.home()
         self.entries: list[Path] = []
@@ -174,6 +202,8 @@ class FolderModal:
         self.box = rl.Rectangle(width // 2 - 260, height // 2 - 190, 520, 380)
         self.select_btn = rl.Rectangle(self.box.x + 20, self.box.y + 332, 180, 34)
         self.cancel_btn = rl.Rectangle(self.box.x + 212, self.box.y + 332, 100, 34)
+    def _text(self,text:str,x:float,y:float,size:int,color:rl.Color):
+        rl.draw_text_ex(self.font,text,rl.Vector2(x,y),size,1.0,color)
 
     def open(self):
         self.active = True
@@ -211,7 +241,7 @@ class FolderModal:
         rl.draw_rectangle_rounded_lines(self.box, 0.06, 8, rl.SKYBLUE)
 
         header = str(self.current_dir) if self.current_dir else "Select Drive"
-        rl.draw_text(header[-52:], int(self.box.x + 18), int(self.box.y + 16), 16, rl.SKYBLUE)
+        self._text(header[-52:], int(self.box.x + 18), int(self.box.y + 16), 16, rl.SKYBLUE)
         rl.draw_line(int(self.box.x), int(self.box.y + 44), int(self.box.x + self.box.width), int(self.box.y + 44), TRACK_BG)
 
         # Build display list with ".." parent entry at index 0
@@ -239,17 +269,17 @@ class FolderModal:
                         self._load_dir(target)
                     break
 
-            rl.draw_text(label[:48], int(row_rect.x + 10), int(row_rect.y + 6), 15, rl.RAYWHITE if hovered else rl.LIGHTGRAY)
+            self._text(label[:48], int(row_rect.x + 10), int(row_rect.y + 6), 15, rl.RAYWHITE if hovered else rl.LIGHTGRAY)
 
         # Confirm & Cancel buttons
         sel_hover = rl.check_collision_point_rec(mouse, self.select_btn)
         can_hover = rl.check_collision_point_rec(mouse, self.cancel_btn)
 
         rl.draw_rectangle_rounded(self.select_btn, 0.25, 6, BTN_ACTIVE if sel_hover else BTN_IDLE)
-        rl.draw_text("Select This Folder", int(self.select_btn.x + 18), int(self.select_btn.y + 9), 15, rl.RAYWHITE)
+        self._text("Select This Folder", int(self.select_btn.x + 18), int(self.select_btn.y + 9), 15, rl.RAYWHITE)
 
         rl.draw_rectangle_rounded(self.cancel_btn, 0.25, 6, BTN_HOVER if can_hover else BTN_IDLE)
-        rl.draw_text("Cancel", int(self.cancel_btn.x + 24), int(self.cancel_btn.y + 9), 15, rl.LIGHTGRAY)
+        self._text("Cancel", int(self.cancel_btn.x + 24), int(self.cancel_btn.y + 9), 15, rl.LIGHTGRAY)
 
         if left_click and can_hover:
             self.active = False
