@@ -61,4 +61,7 @@ or if in macOS use python3 instead of python
 <br>
 > The archive folder is just for fun. Initial iteration of the app.<br>
 > Yes its made with Gemini. Especially the add folder part cause i was burnt out from the ui part which is also ai generated but with lots of bugs, few of which I fixed, by hand!
+
+#IMPORTANT: 
+Change the font in ui.py to one of your system fonts, otherwise it sticks to the default font which sucks!
 Enjoy
