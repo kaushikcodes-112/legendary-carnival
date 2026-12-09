@@ -20,6 +20,9 @@ class SpectrumAnalyzer:
             self.bin_slices.append((start,min(end,max_bin+1)))
         self.tilt_db=np.linspace(0.0,12.0,num_bars,dtype=np.float32)
         self.bars = np.zeros(num_bars,dtype=np.float32)
+
+        self.peaks = np.zeros(num_bars,dtype=np.float32)
+        self.peak_hold = np.zeros(num_bars,dtype=np.float32)
         
     def process(self,samples:np.ndarray)->np.ndarray:
         if len(samples)!=self.fft_size:
@@ -46,4 +49,10 @@ class SpectrumAnalyzer:
         rising = target>self.bars
         alpha = np.where(rising,0.88,0.42)
         self.bars += alpha*(target -self.bars)
+
+        new_peak = self.bars>=self.peaks
+        self.peak_hold = np.where(new_peak,12,np.maximum(0,self.peak_hold-1))
+        falling = self.peak_hold==0
+        self.peaks =  np.where(falling,np.maximum(0.0,self.peaks-0.018),self.peaks)
+        
         return self.bars

@@ -29,7 +29,7 @@ def main():
         #2.Render UI and collect user events(including file selction)
         snap = engine.get_snapshot()
         bars = dsp.process(engine.get_audio_samples()) if snap.state == "PLAYING" else dsp.process(np.zeros(engine.fft_size,dtype= np.float32))
-        events = ui.draw(snap,engine.playlist,bars)
+        events = ui.draw(snap,engine.playlist,bars,dsp.peaks)
 
         #3. Handle folder selection
         if events.selected_folder is not None:

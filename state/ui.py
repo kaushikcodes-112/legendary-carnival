@@ -58,8 +58,12 @@ class PlayerUI:
 
         self.add_folder_rect = rl.Rectangle(self.width - 98, 8, 86, 26)
         self.folder_modal = FolderModal(width, height,self.font)
+        self.bar_colors_top =[rl.color_from_hsv(115+(80*i/47.0),0.72,0.98) for i in range (48)]
+        self.bar_colors_bot =[rl.color_from_hsv(195-(80*i/47.0),0.85,0.38) for i in range (48)]
+
     def _text(self, text:str,x:float,y:float,size:int,color:rl.Color):
         rl.draw_text_ex(self.font,text,rl.Vector2(x,y),size,1.0,color)
+
     def _draw_button(self, rect:rl.Rectangle, mouse:rl.Vector2, kind:str|None=None,active:bool=False)->bool:
         hovered = rl.check_collision_point_rec(mouse,rect)
         clicked  = hovered and rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT)
@@ -87,10 +91,14 @@ class PlayerUI:
             pass
         
         return clicked
-    def _draw_visualizer(self,bars:np.ndarray|None):
+    
+    def _draw_visualizer(self,bars:np.ndarray|None,peaks:np.ndarray|None=None):
         x0,y0 = 35,18
         total_w = self.deck_w-70
         max_h=64
+        grid_color = rl.Color(42,46,58,255)
+        rl.draw_line(x0,y0,x0+total_w,y0,grid_color)
+        rl.draw_line(x0,y0+max_h//2,x0+total_w,y0+max_h//2,grid_color)
         rl.draw_line(x0,y0+max_h,x0+total_w,y0+max_h,TRACK_BG)
         if bars is None or len(bars)==0:
             return 0;
@@ -101,9 +109,17 @@ class PlayerUI:
             h = max(2,int(float(val)*max_h))
             bx = x0+i*(bar_w+gap)
             by=y0 +max_h-h
-            rl.draw_rectangle_rounded(rl.Rectangle(bx,by,bar_w,h),0.4,4,rl.SKYBLUE)
+
+            c_top = self.bar_colors_top[i%len(self.bar_colors_top)]
+            c_bot = self.bar_colors_bot[i%len(self.bar_colors_bot)]
+            rl.draw_rectangle_gradient_v(bx,by,bar_w,h,c_bot,c_top)
+            if peaks is not None and i<len(peaks):
+                ph = int(float(peaks[i])*max_h)
+                if ph>2:
+                    py =y0+max_h-ph-2
+                    rl.draw_rectangle(bx,max(y0,py),bar_w,2,rl.RAYWHITE)
     
-    def draw(self, snap:PlaybackSnapshot, playlist:list[Path],bars=None)->UIEvent:
+    def draw(self, snap:PlaybackSnapshot, playlist:list[Path],bars=None,peaks=None)->UIEvent:
         mouse = rl.get_mouse_position()
         #foldermodal edit begin
         modal_open = self.folder_modal.active
@@ -116,6 +132,7 @@ class PlayerUI:
             self.scroll_offset = int(max(0,min(max_scroll,self.scroll_offset-wheel)))
         rl.begin_drawing()
         rl.clear_background(BG_MAIN)
+        self._draw_visualizer(bars,peaks)
         self._draw_visualizer(bars=bars)
         #1. Track header
         title = snap.title if playlist else "Drop a music folder or audio files here"
